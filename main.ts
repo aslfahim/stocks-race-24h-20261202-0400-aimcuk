@@ -17,6 +17,8 @@
 //   pay for the round trip.
 //   QQQX / SPYX are traded by the same rules; their moves are thin, so they
 //   mostly contribute probes and small legs while NVDAX / TSLAX do the work.
+//   No entries in the first 60 bars: the indicators are still seeding then
+//   (see WARMUP_BARS).
 //
 // All arithmetic is float64 on prices in raw units (ratios, so the price
 // scale cancels) plus bigint quote units for money. No wall clock, no
@@ -48,6 +50,14 @@ const PROBE_TROUGH_MIN_BPS = -3;
 const PROBE_TROUGH_MAX_BPS = 6;
 const COOLDOWN_BARS = 10;
 const MAX_SLIPPAGE_BPS = 1000;
+/**
+ * No entries before this batch: MACD(26), the signal EMA and ADX(14) are all
+ * seeded from the first bars, and EMA(120) has barely started, so signals
+ * from the first hour are noise — on the dev window the only trade they
+ * produced lost $6.36. The plateau is wide (40–120 bars all grade the same),
+ * so 60 is a mid-plateau pick, not a tuned edge. Exits are never gated.
+ */
+const WARMUP_BARS = 60;
 
 type LotKind = 'core' | 'probe';
 
@@ -277,7 +287,7 @@ await runBars({
         }
       }
       // ---- core scale-in ----
-      if (coreLots.length > 0 && s.adx !== null && s.adx >= ADX_CORE_MIN
+      if (state.seq >= WARMUP_BARS && coreLots.length > 0 && s.adx !== null && s.adx >= ADX_CORE_MIN
         && histBps > histPrevBps && histBps >= HIST_MIN_BPS
         && state.seq - (lastScaleSeq.get(sym) ?? -1e9) >= SCALE_MIN_BARS) {
         const room = state.weightRoom(sym);
@@ -291,7 +301,7 @@ await runBars({
         }
       }
       // ---- core entry ----
-      if (coreLots.length === 0 && state.seq >= (coreCoolUntil.get(sym) ?? -1e9)
+      if (state.seq >= WARMUP_BARS && coreLots.length === 0 && state.seq >= (coreCoolUntil.get(sym) ?? -1e9)
         && s.adx !== null && s.adx >= ADX_CORE_MIN && trendUp
         && histBps > 0 && histBps > histPrevBps && histBps >= HIST_MIN_BPS) {
         const room = state.weightRoom(sym);
@@ -304,7 +314,7 @@ await runBars({
         }
       }
       // ---- probe entry: histogram trough near zero while the trend is up ----
-      if (probeLots.length === 0 && state.seq >= (probeCoolUntil.get(sym) ?? -1e9)
+      if (state.seq >= WARMUP_BARS && probeLots.length === 0 && state.seq >= (probeCoolUntil.get(sym) ?? -1e9)
         && s.adx !== null && s.adx >= ADX_PROBE_MIN && trendUp
         && histBps > histPrevBps && histPrevBps <= histPrev2Bps
         && histPrevBps >= PROBE_TROUGH_MIN_BPS && histPrevBps <= PROBE_TROUGH_MAX_BPS) {
